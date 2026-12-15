@@ -12,7 +12,7 @@ One conversational agent generates, modifies, observes, and corrects 3D models f
 
 ## Current phase
 
-Foundation. No application code exists. See [current-state.md](current-state.md).
+M3–M6 partly done: agent loop, headless Blender control, direct primitive/table modelling, preview viewport with save/export. See [current-state.md](current-state.md).
 
 ## Stack (accepted direction)
 

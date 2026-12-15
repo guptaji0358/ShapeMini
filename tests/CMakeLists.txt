@@ -8,3 +8,14 @@ target_include_directories(tst_chatmodel PRIVATE ../src)
 target_link_libraries(tst_chatmodel PRIVATE Qt6::Core Qt6::Qml Qt6::Test)
 
 add_test(NAME tst_chatmodel COMMAND tst_chatmodel)
+
+qt_add_executable(tst_agentprotocol
+    tst_agentprotocol.cpp
+    ../src/core/AgentProtocol.h ../src/core/AgentProtocol.cpp
+)
+
+target_include_directories(tst_agentprotocol PRIVATE ../src)
+
+target_link_libraries(tst_agentprotocol PRIVATE Qt6::Core Qt6::Test)
+
+add_test(NAME tst_agentprotocol COMMAND tst_agentprotocol)

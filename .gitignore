@@ -5,3 +5,6 @@ build-*/
 .qtc_clangd/
 python/**/__pycache__/
 python/.pytest_cache/
+
+# Agent working scene, previews and exports (generated at run time)
+workspace/

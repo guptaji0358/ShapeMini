@@ -6,10 +6,14 @@ import AI3DStudio
 // Custom frameless shell: own title bar, chat panel beside the 3D viewport, status bar.
 Window {
     id: win
-    width: 1360
-    height: 820
-    minimumWidth: 960
-    minimumHeight: 600
+    // Fit the window to the screen's logical work area (Windows 125%/150% scaling
+    // shrinks it); the frameless window has no OS frame to drag it back on screen.
+    width: Math.max(640, Math.min(1360, Screen.desktopAvailableWidth - 40))
+    height: Math.max(420, Math.min(820, Screen.desktopAvailableHeight - 40))
+    x: Math.max(0, (Screen.desktopAvailableWidth - width) / 2)
+    y: Math.max(0, (Screen.desktopAvailableHeight - height) / 2)
+    minimumWidth: 640
+    minimumHeight: 420
     visible: true
     title: "AI 3D Studio"
     color: Theme.bgWindow
@@ -28,6 +32,11 @@ Window {
         id: chat
     }
 
+    // Live 3D view data (workspace/scene.json), reloaded after every agent reply that changes it.
+    SceneModel {
+        id: scene
+    }
+
     Connections {
         target: agent
         function onReplyReceived(requestId, text) {
@@ -36,11 +45,15 @@ Window {
         function onErrorReceived(message) {
             chat.append(2, message) // role 2 = System
         }
+        function onSceneReady(path) {
+            scene.load(path)
+        }
     }
 
     Component.onCompleted: {
         agent.start(pythonInterpreter)   // set in main.cpp from AI3D_PYTHON, default "python"
         blender.probe()
+        scene.load(agent.workspaceScenePath())   // show the last saved scene, if any
     }
 
     ColumnLayout {
@@ -59,8 +72,8 @@ Window {
             spacing: 1
 
             ChatPanel {
-                Layout.preferredWidth: 380
-                Layout.minimumWidth: 300
+                Layout.preferredWidth: 340
+                Layout.minimumWidth: 260
                 Layout.fillHeight: true
                 model: chat
                 agentRunning: agent.running
@@ -71,8 +84,14 @@ Window {
             }
 
             ViewportPanel {
+                id: viewport
+                sceneModel: scene
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                onChatRequested: function (text) {
+                    chat.append(0, text)
+                    agent.sendChat(text)
+                }
             }
         }
 

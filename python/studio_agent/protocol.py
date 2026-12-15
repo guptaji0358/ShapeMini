@@ -25,6 +25,17 @@ def status(text: str) -> Dict[str, Any]:
     return {"type": "status", "text": text}
 
 
+def progress(request_id: str, phase: str, text: str) -> Dict[str, Any]:
+    return {"type": "progress", "id": request_id, "phase": phase, "text": text}
+
+
+def reply(request_id: str, text: str, artifacts: Dict[str, Any] | None = None) -> Dict[str, Any]:
+    out: Dict[str, Any] = {"type": "reply", "id": request_id, "text": text}
+    if artifacts:
+        out["artifacts"] = artifacts
+    return out
+
+
 def error(message: str, request_id: str | None = None) -> Dict[str, Any]:
     out: Dict[str, Any] = {"type": "error", "message": message}
     if request_id is not None:

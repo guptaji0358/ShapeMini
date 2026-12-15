@@ -5,25 +5,50 @@ from __future__ import annotations
 import sys
 
 from . import __version__
-from .protocol import decode, encode, error, status
+from .agent import Agent
+from .blender_runner import BlenderRunner, default_workspace
+from .protocol import decode, encode, error, progress, reply, status
+from .recorder import SessionRecorder
+
+_agent: Agent | None = None
+_recorder: SessionRecorder | None = None
 
 
-def handle_chat(msg: dict) -> dict:
-    # Stub: the real agent loop replaces this. It proves the round trip works.
-    text = str(msg.get("text", ""))
-    return {
-        "id": str(msg.get("id", "")),
-        "type": "reply",
-        "text": f"[agent stub v{__version__}] received: {text}",
-    }
-
-
-HANDLERS = {"chat": handle_chat}
+def get_agent() -> Agent:
+    global _agent
+    if _agent is None:
+        _agent = Agent(BlenderRunner(default_workspace()))
+    return _agent
 
 
 def write(message: dict) -> None:
     sys.stdout.write(encode(message))
     sys.stdout.flush()
+
+
+def handle_chat(msg: dict) -> None:
+    request_id = str(msg.get("id", ""))
+    text = str(msg.get("text", ""))
+
+    phases = []
+
+    def emit(event: dict) -> None:
+        phases.append({"phase": event["phase"], "text": event["text"]})
+        write(progress(request_id, event["phase"], event["text"]))
+
+    result = get_agent().handle_chat(request_id, text, emit)
+    write(reply(request_id, result["text"], result.get("artifacts")))
+    # Recording must never break the chat: a failure is reported, the reply already went out.
+    try:
+        global _recorder
+        if _recorder is None:
+            _recorder = SessionRecorder(get_agent().workspace)
+        _recorder.record(request_id, text, phases, result)
+    except OSError as exc:
+        write(error(f"session recording failed: {exc}", request_id))
+
+
+HANDLERS = {"chat": handle_chat}
 
 
 def main() -> int:
@@ -41,7 +66,7 @@ def main() -> int:
         if handler is None:
             write(error(f"unknown message type: {msg.get('type')!r}", msg.get("id")))
             continue
-        write(handler(msg))
+        handler(msg)
     return 0
 
 

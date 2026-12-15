@@ -2,8 +2,12 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QUrl>
+
+#include "AgentProtocol.h"
 
 AgentBridge::AgentBridge(QObject *parent)
     : QObject(parent)
@@ -30,14 +34,35 @@ QString AgentBridge::lastStatus() const
     return m_lastStatus;
 }
 
+static QString findPythonDir()
+{
+    QDir dir(QCoreApplication::applicationDirPath());
+    for (int depth = 0; depth < 6; ++depth) {
+        if (QFileInfo::exists(dir.filePath(QStringLiteral("python/studio_agent/__init__.py"))))
+            return dir.filePath(QStringLiteral("python"));
+        if (!dir.cdUp())
+            break;
+    }
+    return QDir(QCoreApplication::applicationDirPath() + QStringLiteral("/../python")).absolutePath();
+}
+
+QString AgentBridge::workspaceScenePath() const
+{
+    // AI3D_WORKSPACE if set (same rule as blender_runner.default_workspace), else <repo>/workspace.
+    const QString env = qEnvironmentVariable("AI3D_WORKSPACE").trimmed();
+    const QString workspace = env.isEmpty() ? QDir::cleanPath(findPythonDir() + QStringLiteral("/../workspace")) : env;
+    return QDir(workspace).filePath(QStringLiteral("scene.json"));
+}
+
 bool AgentBridge::start(const QString &pythonExe)
 {
     if (running())
         return true;
 
-    // Run the agent package from the python/ folder next to the executable.
+    // Run the agent package from the python/ folder: next to the executable (installed layout,
+    // bin/../python) or in an ancestor folder (build tree, build/src/../../python).
     // -I = isolated mode: ignore environment and user site, so no shadowing modules.
-    const QString workDir = QCoreApplication::applicationDirPath() + QStringLiteral("/../python");
+    const QString workDir = findPythonDir();
     m_process.setWorkingDirectory(workDir);
     m_process.setProgram(pythonExe);
     // -I ignores the working directory on sys.path, so the bootstrap adds the python/
@@ -91,22 +116,31 @@ void AgentBridge::onReadyRead()
 
 void AgentBridge::handleLine(const QByteArray &line)
 {
-    QJsonParseError err;
-    const QJsonDocument doc = QJsonDocument::fromJson(line, &err);
-    if (err.error != QJsonParseError::NoError || !doc.isObject()) {
-        emit errorReceived(QStringLiteral("Malformed agent message: ") + QString::fromUtf8(line));
-        return;
-    }
-    const QJsonObject obj = doc.object();
-    const QString type = obj.value(QStringLiteral("type")).toString();
-
-    if (type == QLatin1String("reply")) {
-        emit replyReceived(obj.value(QStringLiteral("id")).toString(),
-                           obj.value(QStringLiteral("text")).toString());
-    } else if (type == QLatin1String("status")) {
-        m_lastStatus = obj.value(QStringLiteral("text")).toString();
+    const AgentMessage msg = AgentProtocol::parseLine(line);
+    switch (msg.type) {
+    case AgentMessage::Type::Status:
+        m_lastStatus = msg.text;
         emit lastStatusChanged();
-    } else if (type == QLatin1String("error")) {
-        emit errorReceived(obj.value(QStringLiteral("message")).toString());
+        break;
+    case AgentMessage::Type::Progress:
+        m_lastStatus = msg.phase + QStringLiteral(": ") + msg.text;
+        emit lastStatusChanged();
+        emit progressReceived(msg.id, msg.phase, msg.text);
+        break;
+    case AgentMessage::Type::Reply:
+        emit replyReceived(msg.id, msg.text);
+        if (!msg.scenePath.isEmpty())
+            emit sceneReady(msg.scenePath);
+        if (!msg.renderPath.isEmpty())
+            emit renderReady(QUrl::fromLocalFile(msg.renderPath).toString());
+        if (!msg.exportPaths.isEmpty())
+            emit exportsReady(msg.exportPaths);
+        break;
+    case AgentMessage::Type::Error:
+        emit errorReceived(msg.text);
+        break;
+    case AgentMessage::Type::Unknown:
+        emit errorReceived(QStringLiteral("Malformed agent message: ") + QString::fromUtf8(line));
+        break;
     }
 }

@@ -15,3 +15,4 @@ One file per session: `YYYY-MM-DD-topic.md`. Include only:
 
 - [2026-12-15 — Project memory foundation](2026-12-15-memory-foundation.md)
 - [2026-12-15 — Project initialization](2026-12-15-project-initialization.md)
+- [2026-12-15 M3–M6 agent and Blender](2026-12-15-m3-m6-agent-blender.md) — agent loop, headless Blender, preview viewport.
