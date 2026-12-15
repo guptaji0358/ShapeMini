@@ -11,6 +11,12 @@ An AI-native 3D modelling desktop application with its own native UI (not a modi
 - Every Markdown file in `.claude/memory/` must stay at or under 200 lines. Split by topic when a file grows.
 - Do not record unverified assumptions as facts. Do not duplicate information across memory files.
 
+## Skills (read before choosing a skill)
+
+- Skill registry: [.claude/LINKER_SKILL.md](LINKER_SKILL.md)
+- When determining which skills to use for a task, consult `LINKER_SKILL.md` first, then open only the linked `SKILL.md` that matches. The original `SKILL.md` files are authoritative; do not copy their instructions into this file or the registry.
+- When a skill is added under `.claude/Skills/`, register it in `LINKER_SKILL.md`.
+
 ## Conventions
 
 - Keep product requirements, architecture, and decisions in `.claude/memory/`, not here.
