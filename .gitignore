@@ -1,0 +1,7 @@
+build/
+build-*/
+*.log
+*.user
+.qtc_clangd/
+python/**/__pycache__/
+python/.pytest_cache/
