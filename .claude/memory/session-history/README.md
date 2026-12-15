@@ -14,3 +14,4 @@ One file per session: `YYYY-MM-DD-topic.md`. Include only:
 ## Sessions
 
 - [2026-12-15 — Project memory foundation](2026-12-15-memory-foundation.md)
+- [2026-12-15 — Project initialization](2026-12-15-project-initialization.md)

@@ -2,10 +2,10 @@
 
 Milestones are proposed. None has started. Dependencies flow top to bottom. Adjust when an accepted decision changes them.
 
-## M0 — Foundation (current)
+## M0 — Foundation (complete, 2026-12-15)
 
-- Project memory and `CLAUDE.md` established.
-- Blocked by nothing; complete when memory is verified consistent.
+- Project memory and `CLAUDE.md` established and verified (links and 200-line limit checked; see [session history](session-history/2026-12-15-project-initialization.md)).
+- Next: M1.
 
 ## M1 — Blender backend evaluation
 
