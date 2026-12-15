@@ -28,7 +28,7 @@ C++ (native core) · Qt + QML (UI) · Python (agent, Blender integration) · Rus
 
 - [project-overview.md](project-overview.md) — what it is, who it is for.
 - [product-specification.md](product-specification.md) — agreed Chat Mode requirements.
-- [architecture.md](architecture.md) — components and boundaries (planned).
+- [architecture.md](architecture.md) — components and boundaries (planned); Blender source investigation (`D:\blender`, read-only).
 - [technology-decisions.md](technology-decisions.md) — why each technology.
 - [development-roadmap.md](development-roadmap.md) — milestones M0–M6 and dependencies.
 - [current-state.md](current-state.md) — implemented, not implemented, blockers.
