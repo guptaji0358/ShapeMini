@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QFutureWatcher>
 #include <QObject>
 #include <QString>
 #include <QtQml/qqmlregistration.h>
@@ -23,15 +24,25 @@ public:
     QString version() const;
     bool available() const;
 
-    // Probes Blender in background mode. Blocks at most ~20 s; call once at startup.
+    // Starts the Blender probe on a worker thread and returns immediately.
+    // changed() is emitted on the UI thread when the result is in.
+    // Calls made while a probe is running are ignored.
     Q_INVOKABLE void probe();
 
 signals:
     void changed();
 
 private:
+    struct ProbeResult
+    {
+        QString executable;
+        QString version;
+    };
+
+    static ProbeResult runProbe();
     static QString findExecutable();
 
     QString m_executable;
     QString m_version;
+    QFutureWatcher<ProbeResult> m_watcher;
 };

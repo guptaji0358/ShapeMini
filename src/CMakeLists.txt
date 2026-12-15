@@ -28,6 +28,7 @@ target_include_directories(ai3dstudio PRIVATE core viewport)
 
 target_link_libraries(ai3dstudio PRIVATE
     Qt6::Core
+    Qt6::Concurrent
     Qt6::Gui
     Qt6::Qml
     Qt6::Quick

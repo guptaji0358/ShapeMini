@@ -4,10 +4,17 @@
 #include <QFileInfo>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QtConcurrent/QtConcurrentRun>
 
 BlenderBackend::BlenderBackend(QObject *parent)
     : QObject(parent)
 {
+    connect(&m_watcher, &QFutureWatcher<ProbeResult>::finished, this, [this] {
+        const ProbeResult result = m_watcher.result();
+        m_executable = result.executable;
+        m_version = result.version;
+        emit changed();
+    });
 }
 
 QString BlenderBackend::executable() const { return m_executable; }
@@ -31,28 +38,36 @@ QString BlenderBackend::findExecutable()
     return {};
 }
 
+// Runs on a worker thread. Touches no QObject state.
+BlenderBackend::ProbeResult BlenderBackend::runProbe()
+{
+    ProbeResult result;
+    result.executable = findExecutable();
+    if (result.executable.isEmpty())
+        return result;
+
+    QProcess p;
+    p.setProgram(result.executable);
+    p.setArguments({QStringLiteral("-b"), QStringLiteral("--factory-startup"),
+                    QStringLiteral("--python-expr"),
+                    QStringLiteral("import bpy; print('AI3D_BLENDER_VERSION=' + bpy.app.version_string)")});
+    p.start();
+    if (p.waitForFinished(20000)) {
+        const QStringList lines = QString::fromUtf8(p.readAllStandardOutput()).split('\n');
+        for (const QString &line : lines) {
+            const QString t = line.trimmed();
+            if (t.startsWith(QStringLiteral("AI3D_BLENDER_VERSION=")))
+                result.version = t.mid(QStringLiteral("AI3D_BLENDER_VERSION=").size());
+        }
+    } else {
+        p.kill();
+    }
+    return result;
+}
+
 void BlenderBackend::probe()
 {
-    m_executable = findExecutable();
-    m_version.clear();
-
-    if (!m_executable.isEmpty()) {
-        QProcess p;
-        p.setProgram(m_executable);
-        p.setArguments({QStringLiteral("-b"), QStringLiteral("--factory-startup"),
-                        QStringLiteral("--python-expr"),
-                        QStringLiteral("import bpy; print('AI3D_BLENDER_VERSION=' + bpy.app.version_string)")});
-        p.start();
-        if (p.waitForFinished(20000)) {
-            const QStringList lines = QString::fromUtf8(p.readAllStandardOutput()).split('\n');
-            for (const QString &line : lines) {
-                const QString t = line.trimmed();
-                if (t.startsWith(QStringLiteral("AI3D_BLENDER_VERSION=")))
-                    m_version = t.mid(QStringLiteral("AI3D_BLENDER_VERSION=").size());
-            }
-        } else {
-            p.kill();
-        }
-    }
-    emit changed();
+    if (m_watcher.isRunning())
+        return;
+    m_watcher.setFuture(QtConcurrent::run(&BlenderBackend::runProbe));
 }

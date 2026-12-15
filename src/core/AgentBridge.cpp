@@ -1,6 +1,7 @@
 #include "AgentBridge.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
 
@@ -39,7 +40,13 @@ bool AgentBridge::start(const QString &pythonExe)
     const QString workDir = QCoreApplication::applicationDirPath() + QStringLiteral("/../python");
     m_process.setWorkingDirectory(workDir);
     m_process.setProgram(pythonExe);
-    m_process.setArguments({QStringLiteral("-I"), QStringLiteral("-m"), QStringLiteral("studio_agent")});
+    // -I ignores the working directory on sys.path, so the bootstrap adds the python/
+    // folder explicitly (passed as argv[1]) before running the package as __main__.
+    const QString pythonDir = QDir(workDir).absolutePath();
+    const QString bootstrap = QStringLiteral(
+        "import sys, runpy; sys.path.insert(0, sys.argv[1]); "
+        "runpy.run_module('studio_agent', run_name='__main__', alter_sys=True)");
+    m_process.setArguments({QStringLiteral("-I"), QStringLiteral("-c"), bootstrap, pythonDir});
     m_process.start();
     return m_process.waitForStarted(5000);
 }

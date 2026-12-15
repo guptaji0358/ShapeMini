@@ -18,12 +18,16 @@ Last updated: 2026-12-15 (project initialization session). Verified against the 
 - M2 foundation (2026-12-15): C++20 + Qt 6.12.1 (MinGW 15.1 kit) app in `src/`; QML dark shell (`src/qml/`) with frameless title bar, chat panel, custom placeholder viewport (`src/viewport/ViewportItem`), status bar; `AgentBridge` (JSON lines over QProcess to Python, see `docs/ipc-protocol.md`); `BlenderBackend` (locates Blender, probes version); Python stub agent `python/studio_agent/`.
 - Build: `cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=C:/Qt/6.12.1/mingw_64` (tools in `C:/Qt/Tools`). Build succeeds.
 
+- Blender probe runs on a worker thread (`QtConcurrent`); `AI3D_PYTHON` selects the agent interpreter (default `python`).
+- Agent launch uses `python -I -c <bootstrap> <python dir>` so `-I` still finds the `studio_agent` package.
+
 ## Latest verified test results (2026-12-15)
 
 - C++ `tst_chatmodel`: 4 test functions, 6 checks, PASS (ctest 1/1).
-- Python `python -I -m unittest discover -s python/tests`: 7 tests, OK.
-- App smoke launch: ran 12 s without QML errors. Visual layout not inspected by screenshot.
-- Blender probe: `blender.exe -b` at `C:/Program Files/Blender Foundation/Blender 5.3` reports `5.3.1`.
+- Python `python -I -m unittest discover -s tests` from `python/`: 7 tests, OK.
+- Agent over stdin with the exact bridge command: sends `runtime 0.1.0 ready`, then replies to a chat message.
+- Blender: `blender.exe -b` at `C:/Program Files/Blender Foundation/Blender 5.3` reports `5.3.1`.
+- Not verified: visual layout (a prior screenshot showed white panels and clipped text; cause not diagnosed); Blender probe timing at startup; a real `AI3D_PYTHON` override.
 
 ## Not implemented
 

@@ -1,5 +1,7 @@
 #include <QGuiApplication>
+#include <QProcessEnvironment>
 #include <QQmlApplicationEngine>
+#include <QQmlContext>
 #include <QQuickStyle>
 #include <QUrl>
 
@@ -15,7 +17,12 @@ int main(int argc, char *argv[])
     // Style is set explicitly so the custom dark shell does not depend on the OS theme.
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
+    // Python interpreter for the agent runtime: AI3D_PYTHON, else "python" on PATH.
+    const QString envPython = QProcessEnvironment::systemEnvironment().value(QStringLiteral("AI3D_PYTHON")).trimmed();
+    const QString pythonInterpreter = envPython.isEmpty() ? QStringLiteral("python") : envPython;
+
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("pythonInterpreter"), pythonInterpreter);
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed,
         &app, [] { QCoreApplication::exit(-1); }, Qt::QueuedConnection);

@@ -39,7 +39,7 @@ Window {
     }
 
     Component.onCompleted: {
-        agent.start("python")
+        agent.start(pythonInterpreter)   // set in main.cpp from AI3D_PYTHON, default "python"
         blender.probe()
     }
 
