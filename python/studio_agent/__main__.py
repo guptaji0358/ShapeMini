@@ -3,27 +3,45 @@
 from __future__ import annotations
 
 import sys
+import threading
 
 from . import __version__
 from .agent import Agent
 from .blender_runner import BlenderRunner, default_workspace
+from .control import Controller, protocol_stdin
+from .live_blender import LiveRouter
+from .llm_reasoner import build_reasoner
 from .protocol import decode, encode, error, progress, reply, status
 from .recorder import SessionRecorder
 
 _agent: Agent | None = None
 _recorder: SessionRecorder | None = None
+_controller: Controller | None = None
+_write_lock = threading.Lock()  # replies come from the task thread, errors also from the reading thread
 
 
 def get_agent() -> Agent:
     global _agent
     if _agent is None:
-        _agent = Agent(BlenderRunner(default_workspace()))
+        _agent = Agent(BlenderRunner(default_workspace()), reasoner=build_reasoner())
     return _agent
 
 
+_router: LiveRouter | None = None
+
+
+def get_router() -> LiveRouter:
+    """The agent behind the 'connect to blender' switch (live_blender.py)."""
+    global _router
+    if _router is None:
+        _router = LiveRouter(get_agent())
+    return _router
+
+
 def write(message: dict) -> None:
-    sys.stdout.write(encode(message))
-    sys.stdout.flush()
+    with _write_lock:
+        sys.stdout.write(encode(message))
+        sys.stdout.flush()
 
 
 def handle_chat(msg: dict) -> None:
@@ -36,7 +54,7 @@ def handle_chat(msg: dict) -> None:
         phases.append({"phase": event["phase"], "text": event["text"]})
         write(progress(request_id, event["phase"], event["text"]))
 
-    result = get_agent().handle_chat(request_id, text, emit)
+    result = _controller.run_chat(get_router(), request_id, text, emit)
     write(reply(request_id, result["text"], result.get("artifacts")))
     # Recording must never break the chat: a failure is reported, the reply already went out.
     try:
@@ -52,8 +70,18 @@ HANDLERS = {"chat": handle_chat}
 
 
 def main() -> int:
+    global _controller
+    _controller = Controller(write, lambda: get_agent())
     write(status(f"runtime {__version__} ready"))
-    for raw in sys.stdin:
+    try:
+        _serve(protocol_stdin())
+    finally:
+        _controller.close()
+    return 0
+
+
+def _serve(lines) -> None:
+    for raw in lines:
         line = raw.strip()
         if not line:
             continue
@@ -62,12 +90,14 @@ def main() -> int:
         except ValueError as exc:
             write(error(f"bad json: {exc}"))
             continue
+        if msg.get("type") == "control":
+            _controller.handle(msg)
+            continue
         handler = HANDLERS.get(msg.get("type", ""))
         if handler is None:
             write(error(f"unknown message type: {msg.get('type')!r}", msg.get("id")))
             continue
-        handler(msg)
-    return 0
+        _controller.submit(handler, msg)
 
 
 if __name__ == "__main__":

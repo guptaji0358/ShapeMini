@@ -14,6 +14,8 @@ from typing import Any, Dict, List, Protocol
 SHAPES = ("cube", "sphere", "cylinder", "cone", "torus", "plane")
 SHAPE_WORDS = {"box": "cube", "ball": "sphere", "ring": "torus", "disc": "cylinder"}
 CAPABILITIES = "cube, sphere, cylinder, cone, torus, plane, table"
+# Export keywords the rule reasoner accepts, written to workspace/exports/model.<fmt>.
+EXPORT_FORMATS = ("glb", "obj", "fbx", "stl", "usdz", "blend")
 MAX_COUNT = 10
 PALETTE = {
     "red": (0.8, 0.15, 0.1), "green": (0.1, 0.6, 0.2), "blue": (0.1, 0.3, 0.8),
@@ -25,12 +27,15 @@ PALETTE = {
 
 @dataclass
 class Intent:
-    kind: str  # create | table | delete | clear | export | unknown
+    kind: str  # create | table | delete | clear | export | reduce | unknown
     shape: str | None = None
     count: int = 1
     color: tuple | None = None
     formats: List[str] = field(default_factory=list)
     names: List[str] = field(default_factory=list)
+    source: str | None = None    # reduce: .blend path typed in the request; None = look in the text/scene
+    polygons: int | None = None  # reduce: target polygon count
+    ratio: float | None = None   # reduce: fraction of polygons to keep, used when polygons is None
 
 
 @dataclass
@@ -39,7 +44,7 @@ class Plan:
     ops: List[Dict[str, Any]] = field(default_factory=list)
     expect: List[str] = field(default_factory=list)
     destructive: bool = False
-    exports: List[str] = field(default_factory=list)  # formats: glb | obj | blend
+    exports: List[str] = field(default_factory=list)  # formats: one of EXPORT_FORMATS
 
 
 class Reasoner(Protocol):
@@ -58,8 +63,11 @@ class RuleReasoner:
         t = " ".join(text.lower().split())
         if not t:
             return Intent(kind="unknown")
+        reduce = _reduce_intent(text)
+        if reduce is not None:  # before export: "reduce the mesh and save it as a new file"
+            return reduce
         if re.search(r"\b(export|save)\b", t):
-            formats = [f for f in ("glb", "obj", "blend") if re.search(rf"\b{f}\b", t)]
+            formats = [f for f in EXPORT_FORMATS if re.search(rf"\b{f}\b", t)]
             if "gltf" in t and "glb" not in formats:
                 formats.append("glb")
             if not formats:
@@ -99,7 +107,7 @@ class RuleReasoner:
                     "location": [x0, 0, 0.75], "scale": [1.2, 0.6, 0.05], "color": color}]
             for name, (x, y) in zip(legs, [(0.55, 0.25), (-0.55, 0.25), (0.55, -0.25), (-0.55, -0.25)]):
                 ops.append({"op": "add_primitive", "shape": "cylinder", "name": name,
-                            "location": [round(x0 + x, 3), y, 0.37], "scale": [0.05, 0.05, 0.37], "color": color})
+                            "location": [round(x0 + x, 3), y, 0.3625], "scale": [0.05, 0.05, 0.725], "color": color})
             return Plan(summary="Create a table (top and four legs)", ops=ops, expect=[top] + legs)
         if intent.kind == "delete":
             if not intent.names:
@@ -112,11 +120,25 @@ class RuleReasoner:
                         ops=[{"op": "delete", "names": names}] if names else [], destructive=True)
         if intent.kind == "export":
             return Plan(summary="Export " + ", ".join(intent.formats), exports=list(intent.formats))
+        if intent.kind == "reduce":
+            if intent.polygons is not None:
+                if intent.polygons < 1:
+                    return Plan(summary="The target polygon count must be at least 1.")
+                op = {"op": "reduce", "polygons": intent.polygons}
+                goal = f"about {intent.polygons:,} polygons"
+            else:
+                if not intent.ratio or not 0 < intent.ratio < 1:
+                    return Plan(summary="To reduce a mesh, keep between 0% and 100% of its polygons.")
+                op = {"op": "reduce", "ratio": intent.ratio}
+                goal = f"about {intent.ratio * 100:g}% of its polygons"
+            return Plan(summary=f"Reduce the mesh to {goal}", ops=[op])
         return Plan(summary="unknown")
 
     @staticmethod
     def _shape(t: str) -> str | None:
         for word in re.findall(r"[a-z]+", t):
+            if word in SHAPES:  # "torus" ends in s without being a plural
+                return word
             singular = word[:-1] if word.endswith("s") else word  # "cubes" -> "cube"
             if singular in SHAPES:
                 return singular
@@ -140,6 +162,39 @@ class RuleReasoner:
             if re.search(rf"\b{word}\b", t):
                 return rgb
         return None
+
+
+DEFAULT_REDUCE_RATIO = 0.25
+_BLEND_PATH = re.compile(r"""["']([^"']+\.blend)["']|((?:[a-zA-Z]:[\\/]|\\\\).*?\.blend)\b|(\S+\.blend)\b""", re.I)
+_REDUCE_VERB = re.compile(r"\b(reduce|lower|decrease|simplify|optimi[sz]e|lighten|cut)\b")
+_REDUCE_OBJECT = re.compile(r"\b(poly|polys|polygons?|polycount|faces?|triangles?|tris|mesh|meshes)\b")
+
+
+def _reduce_intent(text: str) -> Intent | None:
+    """'decimate "a.blend" to 100k', 'reduce the polygons by 90%', 'lower the poly count in half'."""
+    match = _BLEND_PATH.search(text)
+    source = next((g for g in match.groups() if g), None) if match else None
+    # File names contain words and digits of their own, so they are removed before reading the request.
+    t = " ".join(_BLEND_PATH.sub(" ", text).lower().split())
+    named = re.search(r"\b(decimate|remesh)\b", t)
+    if not named and not (_REDUCE_VERB.search(t) and (_REDUCE_OBJECT.search(t) or source)):
+        return None
+    if re.search(r"\b(delete|remove|export)\b", t):
+        return None
+    intent = Intent(kind="reduce", source=source)
+    percent = re.search(r"\b(to|by)\s+(\d+(?:\.\d+)?)\s*(?:%|percent\b)", t)
+    count = re.search(r"\b(?:to|under|below)\s+(?:about\s+|around\s+)?(\d[\d,]*(?:\.\d+)?)\s*(k|m)?\b", t)
+    if percent:
+        value = float(percent.group(2)) / 100
+        intent.ratio = value if percent.group(1) == "to" else round(1 - value, 6)
+    elif count:
+        scale = {"k": 1_000, "m": 1_000_000}.get(count.group(2), 1)
+        intent.polygons = int(float(count.group(1).replace(",", "")) * scale)
+    elif re.search(r"\bhalf\b", t):
+        intent.ratio = 0.5
+    else:
+        intent.ratio = DEFAULT_REDUCE_RATIO
+    return intent
 
 
 def _free_x(scene: List[Dict[str, Any]]) -> float:

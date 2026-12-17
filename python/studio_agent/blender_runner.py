@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional
 
 WORKER = Path(__file__).resolve().parent / "blender_worker.py"
 DEFAULT_TIMEOUT = 300
+REDUCE_TIMEOUT = 900  # decimating ~775k polygons took over 3 minutes on a CPU-only laptop
 
 
 class BlenderError(RuntimeError):
@@ -54,8 +55,16 @@ class BlenderRunner:
     def available(self) -> bool:
         return bool(self.blender_exe)
 
+    def reduce(self, source: Path, output: Path, spec: Dict[str, Any],
+               render: Optional[str] = None) -> Dict[str, Any]:
+        """Decimate `source` into the new file `output`. spec has "polygons" or "ratio"."""
+        reduce = {k: spec[k] for k in ("polygons", "ratio") if k in spec}
+        reduce.update(source=str(Path(source).resolve()), output=str(Path(output).resolve()))
+        return self.run([], render=render, reduce=reduce)
+
     def run(self, ops: List[Dict[str, Any]], render: Optional[str] = None,
-            exports: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+            exports: Optional[Dict[str, str]] = None,
+            reduce: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         if not self.blender_exe:
             raise BlenderError("Blender not found. Set AI3D_BLENDER to blender.exe.")
         job_id = f"{time.strftime('%H%M%S')}-{uuid.uuid4().hex[:8]}"
@@ -67,6 +76,10 @@ class BlenderRunner:
             "render": str(Path(render).resolve()) if render else None,
             "exports": {k: str(Path(v).resolve()) for k, v in (exports or {}).items()},
         }
+        timeout = self.timeout
+        if reduce:
+            job["reduce"] = reduce
+            timeout = max(timeout, REDUCE_TIMEOUT)
         job_path = self.jobs_dir / f"{job_id}.job.json"
         job_path.write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
         try:
@@ -74,10 +87,10 @@ class BlenderRunner:
                 [self.blender_exe, "-b", "--factory-startup", "-noaudio",
                  "--python", str(WORKER), "--", str(job_path.resolve())],
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
-                timeout=self.timeout,
+                timeout=timeout,
             )
         except subprocess.TimeoutExpired as exc:
-            raise BlenderError(f"Blender timed out after {self.timeout}s") from exc
+            raise BlenderError(f"Blender timed out after {timeout}s") from exc
         if not result_path.exists():
             tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-5:]
             raise BlenderError("Blender produced no result: " + " | ".join(tail))

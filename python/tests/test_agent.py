@@ -96,6 +96,18 @@ class AgentLoopTests(unittest.TestCase):
         for path in exports.values():
             self.assertTrue(Path(path).exists())
 
+    def test_export_fbx_stl_usdz_write_to_exports_dir(self):
+        self.say("make a cube")
+        reply = self.say("export fbx, stl and usdz")
+        exports = reply["artifacts"]["exports"]
+        self.assertEqual(set(exports), {"fbx", "stl", "usdz"})
+        exports_dir = Path(self.tmp.name) / "exports"
+        for fmt in ("fbx", "stl", "usdz"):
+            self.assertEqual(Path(exports[fmt]), exports_dir / f"model.{fmt}")
+            self.assertGreater(Path(exports[fmt]).stat().st_size, 0)
+        # The runner receives the same paths, so the worker writes exactly these files.
+        self.assertEqual(self.runner.calls[-1][2], exports)
+
     def test_export_empty_scene_is_refused(self):
         reply = self.say("export glb")
         self.assertIn("empty", reply["text"])
@@ -130,6 +142,27 @@ class RuleReasonerTests(unittest.TestCase):
         self.assertEqual(self.r.reason("export as gltf", []).formats, ["glb"])
         self.assertEqual(self.r.reason("export obj", []).formats, ["obj"])
         self.assertEqual(self.r.reason("save", []).formats, ["blend"])
+
+    def test_export_fbx_stl_usdz_formats(self):
+        self.assertEqual(self.r.reason("export fbx", []).formats, ["fbx"])
+        self.assertEqual(self.r.reason("export stl", []).formats, ["stl"])
+        self.assertEqual(self.r.reason("export usdz", []).formats, ["usdz"])
+        self.assertEqual(self.r.reason("export glb, fbx and usdz", []).formats, ["glb", "fbx", "usdz"])
+        self.assertEqual(self.r.plan(self.r.reason("export stl", []), []).exports, ["stl"])
+
+    def test_table_legs_reach_from_the_floor_to_the_top(self):
+        ops = self.r.plan(self.r.reason("make a table", []), []).ops
+
+        def z_range(op):  # the worker's cube and cylinder are both 1 m tall before scaling
+            z, height = op["location"][2], op["scale"][2]
+            return z - height / 2, z + height / 2
+
+        top, legs = ops[0], ops[1:]
+        self.assertEqual([op["shape"] for op in legs], ["cylinder"] * 4)
+        for leg in legs:
+            bottom, upper = z_range(leg)
+            self.assertAlmostEqual(bottom, 0.0)
+            self.assertAlmostEqual(upper, z_range(top)[0])
 
     def test_delete_matches_scene_names(self):
         scene = [{"name": "Cube"}, {"name": "Sphere.001"}]
