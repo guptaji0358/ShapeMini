@@ -37,23 +37,60 @@ Window {
         id: scene
     }
 
+    // Recorded-step playback (workspace/sessions/). Read-only; shares the live view's SceneModel.
+    SessionPlayback {
+        id: playback
+        scene: scene
+        liveScenePath: agent.workspaceScenePath()
+    }
+
+    // Requests in flight, for the activity timeline.
+    LiveActivity {
+        id: liveActivity
+    }
+
+    function sendToAgent(text) {
+        chat.append(0, text)   // role 0 = User
+        liveActivity.begin(agent.sendChat(text), text)
+    }
+
+    // The agent writes the step recording right after its reply, so re-read a moment later.
+    Timer {
+        id: historyRefresh
+        interval: 800
+        onTriggered: playback.refresh()
+    }
+
     Connections {
         target: agent
+        function onProgressReceived(requestId, phase, text) {
+            liveActivity.addPhase(requestId, phase, text)
+        }
+        function onRunningChanged() {
+            if (!agent.running)
+                liveActivity.clear()
+        }
         function onReplyReceived(requestId, text) {
+            liveActivity.finish(requestId)
             chat.append(1, text)   // ChatPanel role 1 = Assistant
+            historyRefresh.restart()
         }
         function onErrorReceived(message) {
             chat.append(2, message) // role 2 = System
         }
         function onSceneReady(path) {
-            scene.load(path)
+            playback.showLiveScene(path)
         }
     }
 
     Component.onCompleted: {
         agent.start(pythonInterpreter)   // set in main.cpp from AI3D_PYTHON, default "python"
         blender.probe()
-        scene.load(agent.workspaceScenePath())   // show the last saved scene, if any
+        // Default: models from an earlier session are cleared at startup. Set
+        // "keep_models_on_close": true in workspace/settings.json to keep them.
+        if (!agent.keepModelsOnClose())
+            agent.clearLiveScene()
+        scene.load(agent.workspaceScenePath())   // empty unless the scene was kept
     }
 
     ColumnLayout {
@@ -77,21 +114,18 @@ Window {
                 Layout.fillHeight: true
                 model: chat
                 agentRunning: agent.running
-                onSendRequested: function (text) {
-                    chat.append(0, text)   // role 0 = User
-                    agent.sendChat(text)
-                }
+                agentBridge: agent
+                onSendRequested: function (text) { win.sendToAgent(text) }
             }
 
             ViewportPanel {
                 id: viewport
                 sceneModel: scene
+                playback: playback
+                live: liveActivity
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                onChatRequested: function (text) {
-                    chat.append(0, text)
-                    agent.sendChat(text)
-                }
+                onChatRequested: function (text) { win.sendToAgent(text) }
             }
         }
 

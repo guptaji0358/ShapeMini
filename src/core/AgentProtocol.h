@@ -8,11 +8,12 @@
 // Pure parsing with no process or Qt Quick dependency, so it is unit-tested directly.
 struct AgentMessage
 {
-    enum class Type { Unknown, Status, Progress, Reply, Error };
+    enum class Type { Unknown, Status, Progress, Reply, Error, Control };
 
     Type type = Type::Unknown;
     QString id;               // request id (progress, reply; error when given)
     QString text;             // status text, progress text, reply text, or error message
+    QString state;            // control only: idle, running, pausing, paused, interrupting, manual
     QString phase;            // progress only: OBSERVE, REASON, PLAN, ACT, VERIFY, ITERATE
     QString renderPath;       // reply artifacts.render (PNG preview), empty if none
     QStringList exportPaths;  // reply artifacts.exports values, empty if none

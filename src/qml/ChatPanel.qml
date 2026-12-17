@@ -8,6 +8,7 @@ Rectangle {
     id: panel
     property var model
     property bool agentRunning: false
+    property var agentBridge: null
     signal sendRequested(string text)
 
     color: Theme.bgPanel
@@ -77,6 +78,11 @@ Rectangle {
                     }
                 }
             }
+        }
+
+        TaskControls {
+            Layout.fillWidth: true
+            agent: panel.agentBridge
         }
 
         RowLayout {

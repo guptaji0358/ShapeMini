@@ -33,6 +33,10 @@ AgentMessage parseLine(const QByteArray &line)
         const QJsonObject exports = artifacts.value(QStringLiteral("exports")).toObject();
         for (auto it = exports.constBegin(); it != exports.constEnd(); ++it)
             out.exportPaths << it.value().toString();
+    } else if (type == QLatin1String("control")) {
+        out.state = obj.value(QStringLiteral("state")).toString();
+        if (!out.state.isEmpty())
+            out.type = AgentMessage::Type::Control;
     } else if (type == QLatin1String("error")) {
         out.type = AgentMessage::Type::Error;
         out.text = obj.value(QStringLiteral("message")).toString();

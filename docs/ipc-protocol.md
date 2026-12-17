@@ -34,6 +34,23 @@ Unknown request types get an `error`, never silence.
 Implementation: `src/core/AgentBridge.*` (native), `python/studio_agent/protocol.py` and
 `__main__.py` (Python). Version this contract before adding types that break old clients.
 
+## Task control: pause, resume, interrupt, manual takeover
+
+Native → Python: `{"type":"control","id":"<n>","action":"<action>"}`. Control messages are handled
+while a `chat` request is running; `chat` requests themselves run one at a time, in order.
+
+| action | effect |
+|---|---|
+| `status` | subscribes to state messages and returns the current state |
+| `pause` | the running task stops at its next progress phase or subprocess start; a step already running finishes first |
+| `resume` | the paused task continues |
+| `interrupt` | kills the task's subprocesses, restores `scene.blend` and `scene.json` to their state before the task, and drops queued requests (each still gets a `reply`) |
+| `takeover` | interrupts any task, opens the working scene in Blender's window, and refuses `chat` requests until `handback`; answered with a `reply` carrying the message's `id` |
+| `handback` | once that Blender window is closed, re-reads the scene; answered with a `reply` (with `scene_json`) carrying the message's `id` |
+
+Python → native: `{"type":"control","state":"idle|running|pausing|paused|interrupting|manual"}`, sent on
+every state change, but only after the client has sent a control message.
+
 ## Python interpreter selection
 
 The native app chooses the interpreter that runs the agent:

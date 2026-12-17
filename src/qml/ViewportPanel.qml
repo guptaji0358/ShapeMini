@@ -12,6 +12,16 @@ Rectangle {
 
     // SceneModel from Main.qml; its meshes drive the 3D view.
     property var sceneModel: null
+    // SessionPlayback from Main.qml; drives the History panel.
+    property var playback: null
+    // LiveActivity from Main.qml; the running requests in the activity timeline.
+    property var live: null
+    property bool historyOpen: false
+    // Kept here so the selected tab survives closing and reopening the panel.
+    property int historyTab: 0
+    property string screenshotSource: ""
+    property string screenshotCaption: ""
+    readonly property bool inPlayback: playback !== null && playback.active
     readonly property bool hasScene: sceneModel !== null && sceneModel.meshes.length > 0
     // Orbit state (degrees) and camera distance; the scene is normalised to radius 100.
     property real yaw: 30
@@ -43,8 +53,9 @@ Rectangle {
                     font.bold: true
                 }
                 Label {
-                    text: root.hasScene ? "Live 3D view" : ""
-                    visible: root.width >= 620
+                    text: root.inPlayback ? "Recorded step " + root.playback.activeStep
+                                          : root.hasScene ? "Live 3D view" : ""
+                    visible: root.inPlayback || root.width >= 620
                     elide: Text.ElideRight
                     Layout.fillWidth: true
                     color: Theme.textMuted
@@ -52,6 +63,72 @@ Rectangle {
                     font.pixelSize: 11
                 }
                 Item { Layout.fillWidth: true }
+                Button {
+                    id: historyButton
+                    visible: root.playback !== null
+                    text: "History"
+                    padding: 4
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 11
+                    contentItem: Text {
+                        text: historyButton.text
+                        color: Theme.textPrimary
+                        font: historyButton.font
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        radius: Theme.radius
+                        color: historyButton.hovered || root.historyOpen ? Theme.bgElevated : "transparent"
+                        border.color: root.historyOpen ? Theme.accent : Theme.border
+                    }
+                    onClicked: {
+                        root.historyOpen = !root.historyOpen
+                        if (root.historyOpen)
+                            root.playback.refresh()
+                    }
+                }
+                Button {
+                    id: liveButton
+                    visible: root.inPlayback && !root.historyOpen
+                    text: "Back to current scene"
+                    padding: 4
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 11
+                    contentItem: Text {
+                        text: liveButton.text
+                        color: Theme.textPrimary
+                        font: liveButton.font
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        radius: Theme.radius
+                        color: liveButton.hovered ? Theme.accentHover : Theme.accent
+                    }
+                    onClicked: root.playback.showLive()
+                }
+                Button {
+                    id: playButton
+                    visible: root.hasScene && root.sceneModel.animated
+                    text: root.sceneModel !== null && root.sceneModel.playing ? "Pause" : "Play"
+                    padding: 4
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 11
+                    contentItem: Text {
+                        text: playButton.text
+                        color: Theme.textPrimary
+                        font: playButton.font
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        radius: Theme.radius
+                        color: playButton.hovered ? Theme.bgElevated : "transparent"
+                        border.color: Theme.border
+                    }
+                    onClicked: root.sceneModel.playing = !root.sceneModel.playing
+                }
                 Repeater {
                     model: [
                         { label: "Save .blend", text: "save" },
@@ -60,6 +137,8 @@ Rectangle {
                     ]
                     delegate: Button {
                         required property var modelData
+                        // Save and export act on the current scene, so they are hidden during playback.
+                        visible: !root.inPlayback
                         text: modelData.label
                         padding: 4
                         font.family: Theme.fontFamily
@@ -126,8 +205,15 @@ Rectangle {
                         delegate: Model {
                             required property var modelData
                             geometry: modelData.geometry
+                            Texture {
+                                id: baseColorTexture
+                                textureData: modelData.texture
+                                generateMipmaps: true
+                                mipFilter: Texture.Linear
+                            }
                             materials: PrincipledMaterial {
-                                baseColor: modelData.color
+                                baseColor: modelData.texture ? "white" : modelData.color
+                                baseColorMap: modelData.texture ? baseColorTexture : null
                                 roughness: 0.6
                             }
                         }
@@ -157,10 +243,64 @@ Rectangle {
             Label {
                 anchors.centerIn: parent
                 visible: !root.hasScene
-                text: "No model yet. Ask in the chat to create one."
+                text: root.inPlayback ? "This recorded scene has no objects."
+                                      : "No model yet. Ask in the chat to create one."
                 color: Theme.textSecondary
                 font.family: Theme.fontFamily
                 font.pixelSize: 14
+            }
+
+            // A recorded screenshot, enlarged over the 3D view. Click to close.
+            Rectangle {
+                anchors.fill: parent
+                visible: root.screenshotSource !== ""
+                color: Theme.bgWindow
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: root.screenshotSource = ""
+                    onWheel: function (wheel) { wheel.accepted = true }
+                }
+                Image {
+                    anchors.fill: parent
+                    anchors.margins: 12
+                    anchors.bottomMargin: 36
+                    anchors.rightMargin: root.historyOpen ? historyLoader.width + 12 : 12
+                    source: root.screenshotSource
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                }
+                Text {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 12
+                    anchors.rightMargin: root.historyOpen ? historyLoader.width + 12 : 12
+                    text: root.screenshotCaption + "  ·  click to close"
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: Theme.textSecondary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 11
+                }
+            }
+
+            Loader {
+                id: historyLoader
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                anchors.right: parent.right
+                width: Math.min(300, parent.width)
+                active: root.historyOpen && root.playback !== null
+                sourceComponent: HistoryPanel {
+                    playback: root.playback
+                    live: root.live
+                    currentTab: root.historyTab
+                    onCurrentTabChanged: root.historyTab = currentTab
+                    onScreenshotRequested: function (source, caption) {
+                        root.screenshotCaption = caption
+                        root.screenshotSource = source
+                    }
+                }
             }
         }
     }

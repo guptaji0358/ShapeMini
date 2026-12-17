@@ -15,9 +15,11 @@ qt_add_qml_module(ai3dstudio
         core/AgentProtocol.h core/AgentProtocol.cpp
         core/AgentBridge.h core/AgentBridge.cpp
         core/ChatModel.h core/ChatModel.cpp
+        core/LiveActivity.h core/LiveActivity.cpp
         core/BlenderBackend.h core/BlenderBackend.cpp
         viewport/ViewportItem.h viewport/ViewportItem.cpp
         viewport/SceneModel.h viewport/SceneModel.cpp
+        viewport/SessionPlayback.h viewport/SessionPlayback.cpp
     QML_FILES
         qml/Main.qml
         qml/Theme.qml
@@ -25,6 +27,10 @@ qt_add_qml_module(ai3dstudio
         qml/ChatPanel.qml
         qml/ViewportPanel.qml
         qml/StatusBar.qml
+        qml/HistoryPanel.qml
+        qml/ActivityView.qml
+        qml/ScreenshotView.qml
+        qml/TaskControls.qml
 )
 
 

@@ -49,6 +49,14 @@ private slots:
         QCOMPARE(m.text, QStringLiteral("bad json"));
     }
 
+    void parsesControlState()
+    {
+        const auto m = AgentProtocol::parseLine(R"({"type":"control","state":"paused"})");
+        QCOMPARE(m.type, AgentMessage::Type::Control);
+        QCOMPARE(m.state, QStringLiteral("paused"));
+        QCOMPARE(AgentProtocol::parseLine(R"({"type":"control"})").type, AgentMessage::Type::Unknown);
+    }
+
     void malformedLinesAreUnknown()
     {
         QCOMPARE(AgentProtocol::parseLine("not json").type, AgentMessage::Type::Unknown);

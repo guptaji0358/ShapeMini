@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -13,7 +14,11 @@ AgentBridge::AgentBridge(QObject *parent)
     : QObject(parent)
 {
     connect(&m_process, &QProcess::readyReadStandardOutput, this, &AgentBridge::onReadyRead);
-    connect(&m_process, &QProcess::stateChanged, this, [this] { emit runningChanged(); });
+    connect(&m_process, &QProcess::stateChanged, this, [this] {
+        if (!running())
+            setTaskState(QStringLiteral("idle"));
+        emit runningChanged();
+    });
     connect(&m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) {
         emit errorReceived(m_process.errorString());
     });
@@ -46,12 +51,34 @@ static QString findPythonDir()
     return QDir(QCoreApplication::applicationDirPath() + QStringLiteral("/../python")).absolutePath();
 }
 
-QString AgentBridge::workspaceScenePath() const
+static QString workspaceDir()
 {
     // AI3D_WORKSPACE if set (same rule as blender_runner.default_workspace), else <repo>/workspace.
     const QString env = qEnvironmentVariable("AI3D_WORKSPACE").trimmed();
-    const QString workspace = env.isEmpty() ? QDir::cleanPath(findPythonDir() + QStringLiteral("/../workspace")) : env;
-    return QDir(workspace).filePath(QStringLiteral("scene.json"));
+    return env.isEmpty() ? QDir::cleanPath(findPythonDir() + QStringLiteral("/../workspace")) : env;
+}
+
+QString AgentBridge::workspaceScenePath() const
+{
+    return QDir(workspaceDir()).filePath(QStringLiteral("scene.json"));
+}
+
+bool AgentBridge::keepModelsOnClose() const
+{
+    // workspace/settings.json: {"keep_models_on_close": true}. Missing or invalid file means false.
+    QFile file(QDir(workspaceDir()).filePath(QStringLiteral("settings.json")));
+    if (!file.open(QIODevice::ReadOnly))
+        return false;
+    const QJsonObject obj = QJsonDocument::fromJson(file.readAll()).object();
+    return obj.value(QStringLiteral("keep_models_on_close")).toBool(false);
+}
+
+void AgentBridge::clearLiveScene()
+{
+    // Removes the working scene only. exports/ and previews/ are kept on purpose.
+    const QDir dir(workspaceDir());
+    QFile::remove(dir.filePath(QStringLiteral("scene.json")));
+    QFile::remove(dir.filePath(QStringLiteral("scene.blend")));
 }
 
 bool AgentBridge::start(const QString &pythonExe)
@@ -73,7 +100,31 @@ bool AgentBridge::start(const QString &pythonExe)
         "runpy.run_module('studio_agent', run_name='__main__', alter_sys=True)");
     m_process.setArguments({QStringLiteral("-I"), QStringLiteral("-c"), bootstrap, pythonDir});
     m_process.start();
-    return m_process.waitForStarted(5000);
+    if (!m_process.waitForStarted(5000))
+        return false;
+    sendControl(QStringLiteral("status"));
+    return true;
+}
+
+void AgentBridge::setTaskState(const QString &state)
+{
+    if (m_taskState == state)
+        return;
+    m_taskState = state;
+    emit taskStateChanged();
+}
+
+void AgentBridge::sendControl(const QString &action)
+{
+    if (!running()) {
+        emit errorReceived(QStringLiteral("Agent runtime is not running."));
+        return;
+    }
+    // The id is used by the replies to takeover and handback.
+    QJsonObject msg{{QStringLiteral("id"), QString::number(m_nextId++)},
+                    {QStringLiteral("type"), QStringLiteral("control")},
+                    {QStringLiteral("action"), action}};
+    m_process.write(QJsonDocument(msg).toJson(QJsonDocument::Compact) + '\n');
 }
 
 void AgentBridge::stop()
@@ -128,6 +179,9 @@ void AgentBridge::handleLine(const QByteArray &line)
         emit progressReceived(msg.id, msg.phase, msg.text);
         break;
     case AgentMessage::Type::Reply:
+        // The final reply replaces the last progress phase, so the status bar no longer reads "VERIFY".
+        m_lastStatus = msg.text;
+        emit lastStatusChanged();
         emit replyReceived(msg.id, msg.text);
         if (!msg.scenePath.isEmpty())
             emit sceneReady(msg.scenePath);
@@ -135,6 +189,9 @@ void AgentBridge::handleLine(const QByteArray &line)
             emit renderReady(QUrl::fromLocalFile(msg.renderPath).toString());
         if (!msg.exportPaths.isEmpty())
             emit exportsReady(msg.exportPaths);
+        break;
+    case AgentMessage::Type::Control:
+        setTaskState(msg.state);
         break;
     case AgentMessage::Type::Error:
         emit errorReceived(msg.text);

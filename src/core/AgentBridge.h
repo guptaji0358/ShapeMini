@@ -17,6 +17,8 @@ class AgentBridge : public QObject
     QML_ELEMENT
     Q_PROPERTY(bool running READ running NOTIFY runningChanged)
     Q_PROPERTY(QString lastStatus READ lastStatus NOTIFY lastStatusChanged)
+    // State of the agent's task control: idle, running, pausing, paused, interrupting, manual.
+    Q_PROPERTY(QString taskState READ taskState NOTIFY taskStateChanged)
 
 public:
     explicit AgentBridge(QObject *parent = nullptr);
@@ -24,6 +26,9 @@ public:
 
     bool running() const;
     QString lastStatus() const;
+    QString taskState() const { return m_taskState; }
+    // action: pause, resume, interrupt, takeover, handback (or status, to subscribe to state messages).
+    Q_INVOKABLE void sendControl(const QString &action);
 
     // Starts the Python agent runtime. pythonExe defaults to "python".
     Q_INVOKABLE bool start(const QString &pythonExe = QStringLiteral("python"));
@@ -31,10 +36,15 @@ public:
     Q_INVOKABLE QString sendChat(const QString &text);
     // Path of the live-view scene file (workspace/scene.json), same folder rule as the Python agent.
     Q_INVOKABLE QString workspaceScenePath() const;
+    // True only if workspace/settings.json sets "keep_models_on_close": true. Default false.
+    Q_INVOKABLE bool keepModelsOnClose() const;
+    // Deletes the working scene (scene.json, scene.blend). Exports and previews are kept.
+    Q_INVOKABLE void clearLiveScene();
 
 signals:
     void runningChanged();
     void lastStatusChanged();
+    void taskStateChanged();
     void progressReceived(const QString &requestId, const QString &phase, const QString &text);
     void replyReceived(const QString &requestId, const QString &text);
     // Emitted for a reply that has a PNG preview. url is a file:// URL the viewport can show.
@@ -47,6 +57,9 @@ signals:
 private:
     void onReadyRead();
     void handleLine(const QByteArray &line);
+    void setTaskState(const QString &state);
+
+    QString m_taskState = QStringLiteral("idle");
 
     QProcess m_process;
     QByteArray m_buffer;
