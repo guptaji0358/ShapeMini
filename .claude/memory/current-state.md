@@ -26,7 +26,32 @@ Last updated: 2026-12-15 (M3–M6 gap-closing session). Verified against the rep
   (run from `python/`). The app has no playback UI yet.
 - 125% scaling clip fixed: window is fitted to `Screen.desktopAvailableWidth/Height` (minus 40 px), minimum 640x420; chat column 340 px; header label hides below 620 px.
 
+- GENERATE seam (2026-12-15): `studio_agent/generation.py` defines `ImageTo3DBackend` and `CommandBackend`
+  (runs a local program from `AI3D_IMAGE3D_CMD` with `{input}`/`{output}`). Every output is validated as OBJ
+  (finite vertices, valid face indices, non-zero size) and a stale output is deleted before each run.
+  Not yet wired into the agent loop or Blender import. No model weights are installed.
+- Hardware check (2026-12-15): `nvidia-smi` not found; no NVIDIA GPU detected on PATH. Local image-to-3D models are unverified here.
+- REMOTE PROVIDER (2026-12-16): `studio_agent/generation_http.py` `HttpImageTo3DBackend` POSTs a PNG/JPEG to `AI3D_IMAGE3D_URL`
+  (optional `AI3D_IMAGE3D_TOKEN`) and accepts only a valid OBJ reply. Tested against a local HTTP stub (7 tests in `tests/test_generation_http.py`).
+  NOT tested against any real generation service: no GPU endpoint exists yet. Hunyuan3D-2 needs CUDA (official README: 6 GB VRAM shape-only, 16 GB shape+texture); this machine has only an Intel UHD iGPU, 15.7 GB RAM.
+  Hunyuan3D-2 weights use the Tencent community licence (request needed for some uses): check the full text before use.
+
+## Image-to-3D provider (2026-12-17)
+
+- Default route is now Kaggle: `Agent._image_route()` reads `AI3D_IMAGE3D_PROVIDER` (default `kaggle`; `fal` only when set explicitly; `space` = public Hugging Face Space). fal is no longer chosen just because `FAL_KEY` is set.
+- Offline: `python -I -m unittest discover -s tests` from `python/`: 96 tests, OK (62 s). Kaggle CLI is stubbed in `tests/test_kaggle_backend.py`; the route rules are in `tests/test_agent_image.py`.
+- REAL RUN FAILED at the Kaggle CLI auth step (2026-12-17): `Agent.handle_chat` with the embedded test image, `"yes"` reply, real `BlenderRunner`.
+  Error: `kaggle kernels push failed:` the CLI printed "Authentication required". The push was rejected before any upload, so no kernel version was created.
+  `kaggle kernels status robinlab/hunyuan3d-shape`: "Permission 'kernels.get' was denied" (the same kernel was COMPLETE in an earlier session).
+  Not yet known: whether `KAGGLE_API_TOKEN` is expired or revoked, or whether the kernel is no longer under this account.
+- Retry (2026-12-17, after the user said the token was fixed): the user-level `KAGGLE_API_TOKEN` is set and matches the process copy (32 chars), but the CLI still says "Authentication required" on push, and `kernels.get` is still denied. The token is most likely rejected.
+- Not done: no real GPU run, no timing, no polygon count, no new files under `workspace/exports` from Kaggle.
+- Fix (2026-12-17): "Save .blend" said the scene was empty after image-to-3D, because only `scene.json` was written. `Agent._add_to_scene` now imports the GLB into `scene.blend` (worker op `import_glb`); preview-only fallback if the import fails. Verified: 99 Python tests OK, plus a real headless Blender run (existing generated GLB → import → `save` → 17.7 MB `model.blend`; generation itself stubbed). Not clicked through in the Qt app.
+
 ## Latest verified results (2026-12-15, after the gap-closing session)
+
+- Python discover run after the GENERATE seam: 42 tests, OK (17 s). New: `tests/test_generation.py` (13 tests, OBJ validation and command adapter).
+  Run `python -I -m unittest discover -s tests` from `python/`; `-m unittest tests.test_generation` does not work because `tests` is not a package.
 
 - C++ `ctest` in `build/`: `tst_chatmodel` PASS, `tst_agentprotocol` PASS (2/2). Re-run after the scene/bridge changes: still 2/2 PASS.
 - Python `python -I -m unittest discover -s tests` from `python/`: 29 tests, OK (about 16 s). 25 earlier + 4 new in `tests/test_recorder.py`.
@@ -62,6 +87,41 @@ Last updated: 2026-12-15 (M3–M6 gap-closing session). Verified against the rep
 - M0 complete. M1 (backend evaluation) is folded into D001 and the live probe; M2 complete.
 - M3 complete for the offline rule reasoner. M4 complete for headless Blender control, not for MCP-driven control.
 - M5 partial (direct modelling of primitives and a table). M6 partial (preview viewport, save/export). See [development-roadmap.md](development-roadmap.md).
+
+## Assignments completed (2026-12-17)
+
+Task list and lanes: [../assignments/remaining-tasks.md](../assignments/remaining-tasks.md). Both uncommitted.
+
+- A1 export: chat `export fbx`, `export stl`, `export usdz` write `workspace/exports/model.<fmt>` (overwrites, like GLB/OBJ).
+  The A1 session re-imported each file in real headless Blender 5.3.1. Python tests re-run afterwards: 102 OK.
+- A2 playback UI: History button in the viewport header opens `qml/HistoryPanel.qml`, backed by `viewport/SessionPlayback.{h,cpp}`.
+  Read-only; loads `step-NNN/scene.json` and returns to the current scene. ctest re-run: 3/3 PASS.
+  Seen working in a scratch build by the A2 session. Not verified with a live agent reply; `build/ai3dstudio.exe` was running and not rebuilt.
+- This supersedes "no playback UI yet" and next step 1 in this file.
+- A3 mesh reduction: chat `reduce <name>.blend to 100k polygons` (also `decimate to 50k`, `reduce polygons by 90%`) collapse-decimates into a new
+  `exports/<stem>-reduced-<stamp>.blend`; 900 s Blender timeout. Reported real run: 774,744 -> 100,000 polygons in 3 min 22 s, source unchanged.
+  Not tried in the Qt app; UV/texture quality unchecked. The reduced file does not replace `scene.blend`, so Save/Export still use the unreduced scene.
+- A4 activity timeline + screenshot history: History panel tabs Steps / Activity / Screenshots; live phases from `core/LiveActivity.*`.
+  Seen with a real chat run by the A4 session; tab clicks not exercised by hand. Recorder gaps: no per-phase timestamps,
+  no render for image-to-3D/export steps, a retry overwrites the failed attempt's render, a crashed run records nothing.
+- Kaggle auth works (checked 2026-12-17, read-only `kernels list --mine`) when the 32-hex key is passed as `KAGGLE_KEY`, as `kaggle_backend.py` does.
+  The "token rejected" notes above came from failures that do not prove the key is bad. A5 brief: [../assignments/A5-textured-image-to-3d.md](../assignments/A5-textured-image-to-3d.md).
+- Combined re-run after A1-A4: Python 116 OK; fresh scratch build succeeded, ctest 4/4 PASS. `build/` itself not rebuilt.
+
+## Parallel assignments A5-A14 (2026-12-17, uncommitted)
+
+Combined re-run by the orchestrating session: Python 262 tests OK (1 skipped); fresh scratch build succeeded, ctest 5/5 PASS. `build/` not rebuilt.
+Feature results below are as reported by each session, not re-run by hand in the app.
+
+- A5 textures: code in `python/kaggle/hunyuan3d_textured/`. Textured output is proven through the A8 text route (below); the image route has no separate verified run. Session gone.
+- A6 multiple images: no code found. Session gone.
+- A7 text + image: `image_instructions.py`, `refine_model.py`; real run on the Hunyuan3D-2 Space.
+- A8 text-to-3D: `text_to_3d.py`, SDXL + Hunyuan3D-2 on Kaggle. One real run (17 min); output checked in Blender: 40,000 polygons, 1 UV layer, 1 material, 2048x2048 texture. Not run through the Qt UI.
+- A9 rigging: `rigging.py`; A10 animation: `animation.py`.
+- A11 pause/resume/interrupt/takeover: `control.py`, contract in `docs/ipc-protocol.md`.
+- A12 LLM reasoner: `llm_provider.py`, `llm_reasoner.py`; not tried with a real model. Fine-tuning dataset for Qwen3 4B built (`python/training/`, 6,000 examples); Kaggle training waits for the user's yes.
+- Table legs fixed (were half height): the worker's cylinder is 1 m tall, so legs use z 0.3625 and z scale 0.725. Regression test in `test_agent.py`.
+- A13 live Blender over MCP socket: `live_blender.py`. A14 GUI control with simulated events: `visual/`.
 
 ## Run commands
 
