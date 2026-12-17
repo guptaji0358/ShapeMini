@@ -1,12 +1,34 @@
 {
   "id": "git-commit-push",
   "name": "Git add, commit, push and verify log",
-  "description": "Stage only the given root-relative paths, commit with a message, push the current branch to origin, then show the last commit (log: short|long|none). Stops without committing if nothing is staged. Input: {paths:[...], message:'...', log:'short', no_push:false, branch:''}.",
+  "description": "Stage only the given root-relative paths and commit them. push=true also pushes the checked-out branch to origin, only if push_branch matches and exactly expected_unpushed commits, touching only those paths, would be sent. Input: {paths, message, push, push_branch?, expected_unpushed?, log?}.",
   "entry": "scripts/git_auto.py",
-  "input_schema": {"paths": {"type": "array"}, "message": {"type": "string"}, "log": {"type": "string"}, "no_push": {"type": "boolean"}, "branch": {"type": "string"}},
+  "input_schema": {
+    "paths": {
+      "type": "array",
+      "required": true
+    },
+    "message": {
+      "type": "string",
+      "required": true
+    },
+    "push": {
+      "type": "boolean",
+      "required": true
+    },
+    "push_branch": {
+      "type": "string"
+    },
+    "expected_unpushed": {
+      "type": "integer"
+    },
+    "log": {
+      "type": "string"
+    }
+  },
   "timeout_s": 120,
   "risk": 1,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "status": "active",
   "cache": false
 }
