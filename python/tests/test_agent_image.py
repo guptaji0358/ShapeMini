@@ -108,6 +108,63 @@ class ImageRequestTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    # (environment, words the question must use to explain why the public Space is used)
+    SPACE_CASES = (
+        ("kaggle not configured", {}, "Kaggle GPU is not set up"),
+        ("space selected", {agent_module.PROVIDER_ENV: "space"}, None),
+        ("fal without FAL_KEY", {agent_module.PROVIDER_ENV: "fal"}, "FAL_KEY is missing"),
+    )
+
+    def space_case(self, env, answers):
+        """Send the image and then the answers, with every upload stubbed. Returns (replies, pipeline mock)."""
+        with mock.patch.dict(os.environ, env), \
+             mock.patch.object(agent_module, "image_to_blend",
+                               side_effect=ImageToBlendError("stub")) as pipeline:
+            replies = [self.agent.handle_chat("1", f'"{self.image}"', _Recorder())["text"]]
+            pipeline.assert_not_called()  # nothing leaves on the first message
+            replies += [self.agent.handle_chat("1", a, _Recorder())["text"] for a in answers]
+        return replies, pipeline
+
+    def test_public_space_asks_before_uploading(self):
+        for label, env, reason in self.SPACE_CASES:
+            with self.subTest(label), mock.patch.dict(os.environ, {agent_module.ENV_SPACE: "someone/other-space"}):
+                (question,), _ = self.space_case(env, [])
+                self.assertIn("someone/other-space", question)
+                self.assertIn("public third-party Hugging Face Space", question)
+                self.assertIn("'yes'", question)
+                if reason:
+                    self.assertIn(reason, question)
+                else:
+                    self.assertNotIn("not set up", question)
+
+    def test_public_space_uploads_once_after_yes(self):
+        for label, env, _ in self.SPACE_CASES:
+            with self.subTest(label):
+                _, pipeline = self.space_case(env, ["yes", "yes"])
+                pipeline.assert_called_once()
+                self.assertEqual(pipeline.call_args.args[0], self.image)
+                self.assertNotIn("generate", pipeline.call_args.kwargs, "the default Space call")
+
+    def test_public_space_uploads_nothing_after_no(self):
+        for label, env, _ in self.SPACE_CASES:
+            with self.subTest(label):
+                replies, pipeline = self.space_case(env, ["no", "yes"])
+                self.assertIn("not uploaded", replies[1])
+                pipeline.assert_not_called()
+
+    def test_another_request_drops_the_pending_image(self):
+        for other in ("make a red cube", "gui: top view", "gui:"):
+            with self.subTest(other):
+                _, pipeline = self.space_case({}, [other, "yes"])
+                pipeline.assert_not_called()
+
+    def test_public_space_question_keeps_the_text_note(self):
+        with mock.patch.object(agent_module, "image_to_blend") as pipeline:
+            question = self.agent.handle_chat("1", f'"{self.image}" make it red and add wings', _Recorder())["text"]
+        self.assertIn(self.agent.image_text.plan_note(), question)
+        self.assertIn("add wings", question)
+        pipeline.assert_not_called()
+
     def test_image_request_creates_blend_and_adds_model_to_scene(self):
         def fake_image_to_blend(image, blend_out, **_):
             Path(blend_out).parent.mkdir(parents=True, exist_ok=True)
@@ -118,7 +175,8 @@ class ImageRequestTests(unittest.TestCase):
 
         emit = _Recorder()
         with mock.patch.object(agent_module, "image_to_blend", side_effect=fake_image_to_blend):
-            reply = self.agent.handle_chat("1", f'model "{self.image}"', emit)
+            self.agent.handle_chat("1", f'model "{self.image}"', emit)
+            reply = self.agent.handle_chat("1", "yes", emit)
 
         self.assertIn("1234 polygons", reply["text"])
         exports = reply["artifacts"]["exports"]
@@ -137,6 +195,7 @@ class ImageRequestTests(unittest.TestCase):
 
         with mock.patch.object(agent_module, "image_to_blend", side_effect=fake_image_to_blend):
             self.agent.handle_chat("8", f'"{self.image}"', _Recorder())
+            self.agent.handle_chat("8", "yes", _Recorder())
         reply = self.agent.handle_chat("9", "save", _Recorder())
         self.assertIn("Exported", reply["text"])
         self.assertTrue(Path(reply["artifacts"]["exports"]["blend"]).exists())
@@ -155,7 +214,8 @@ class ImageRequestTests(unittest.TestCase):
             return BlendResult(blend=blend_out, glb=glb, polygons=1)
 
         with mock.patch.object(agent_module, "image_to_blend", side_effect=fake_image_to_blend):
-            reply = self.agent.handle_chat("3", f'"{self.image}"', _Recorder())
+            self.agent.handle_chat("3", f'"{self.image}"', _Recorder())
+            reply = self.agent.handle_chat("3", "yes", _Recorder())
 
         scene_json = Path(reply["artifacts"]["scene_json"])
         self.assertEqual(scene_json, self.runner.workspace / "scene.json")
@@ -173,7 +233,8 @@ class ImageRequestTests(unittest.TestCase):
 
         self.runner._available = False
         with mock.patch.object(agent_module, "image_to_blend", side_effect=fake_image_to_blend):
-            reply = self.agent.handle_chat("4", f'"{self.image}"', _Recorder())
+            self.agent.handle_chat("4", f'"{self.image}"', _Recorder())
+            reply = self.agent.handle_chat("4", "yes", _Recorder())
         self.assertIsNone(reply["artifacts"]["scene_json"])
         self.assertTrue(Path(reply["artifacts"]["exports"]["blend"]).exists())
         self.assertIn("The viewport was not updated", reply["text"])
@@ -181,7 +242,8 @@ class ImageRequestTests(unittest.TestCase):
     def test_pipeline_error_becomes_a_readable_reply(self):
         with mock.patch.object(agent_module, "image_to_blend",
                                side_effect=ImageToBlendError("the generation service failed: busy")):
-            reply = self.agent.handle_chat("2", f'"{self.image}"', _Recorder())
+            self.agent.handle_chat("2", f'"{self.image}"', _Recorder())
+            reply = self.agent.handle_chat("2", "yes", _Recorder())
         self.assertIn("busy", reply["text"])
         self.assertNotIn("artifacts", reply)
         self.assertEqual(self.runner.calls, [])

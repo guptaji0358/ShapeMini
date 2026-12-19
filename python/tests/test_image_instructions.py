@@ -116,7 +116,8 @@ class AgentTests(unittest.TestCase):
             return " From your text I coloured it red."
 
         self.patch(ii, "apply", side_effect=fake_apply)
-        reply = self.chat(f'"{self.image}" make it red')
+        self.chat(f'"{self.image}" make it red')
+        reply = self.chat("yes")
         self.assertEqual(seen[0][0].color, "red")
         self.assertEqual(seen[0][1], [], "refinement must run before import_glb")
         self.assertIn("coloured it red", reply["text"])
@@ -147,7 +148,8 @@ class AgentTests(unittest.TestCase):
 
     def test_failed_refinement_keeps_the_generated_model(self):
         self.patch(ii, "apply", side_effect=ii.RefineError("Blender crashed"))
-        reply = self.chat(f'"{self.image}" make it red')
+        self.chat(f'"{self.image}" make it red')
+        reply = self.chat("yes")
         self.assertIn("Blender crashed", reply["text"])
         self.assertIn("as generated", reply["text"])
         self.assertTrue(Path(reply["artifacts"]["exports"]["blend"]).exists())

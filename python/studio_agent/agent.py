@@ -3,6 +3,9 @@
 The loop is provider-independent: it talks to a Reasoner (planner.py) and a runner
 (blender_runner.py). Progress is reported through the emit callback as protocol
 "progress" messages, so the native app can show each phase while it runs.
+
+An image named in the chat is never uploaded on the message that names it: every route (Kaggle, fal.ai
+and the public Hugging Face Space) asks first and uploads only after the user replies "yes".
 """
 
 from __future__ import annotations
@@ -17,7 +20,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from . import animation, fal_backend, image_instructions, kaggle_backend
 from . import rigging
 from .glb_to_scene import GlbError, glb_to_scene_json
-from .image_to_blend import ImageToBlendError, find_image_path, image_to_blend
+from .image_to_blend import DEFAULT_SPACE, ENV_SPACE, ImageToBlendError, find_image_path, image_to_blend
 from .planner import CAPABILITIES, Intent, Plan, Reasoner, RuleReasoner
 from .text_to_3d import TextTo3D
 from .visual.chat import VisualControl
@@ -45,8 +48,8 @@ class Agent:
         self.reasoner: Reasoner = reasoner or RuleReasoner()
         self.max_iterations = max_iterations
         self.pending: Optional[Plan] = None  # destructive plan awaiting confirmation
-        self.pending_image: Optional[Path] = None  # image awaiting consent to upload to a cloud route
-        self.pending_route: Optional[str] = None   # "fal" or "kaggle" for pending_image
+        self.pending_image: Optional[Path] = None  # image awaiting consent to upload
+        self.pending_route: Optional[str] = None   # "fal", "kaggle" or None (public Space) for pending_image
         self.pending_texture = False               # Kaggle only: also generate UVs and a texture
         self.image_text = image_instructions.Instructions()  # text sent with the current/pending image
         self.workspace: Path = Path(runner.workspace)
@@ -69,6 +72,7 @@ class Agent:
         t = " ".join(text.lower().split()).strip(" .!")
         in_gui = self.visual.handle(text, emit)  # "gui: ..." requests and their consent answer
         if in_gui is not None:
+            self.pending_image = None  # any other request drops the unanswered upload question
             return in_gui
         answered = self.text3d.resolve(t, emit, YES, NO)
         if answered is not None:
@@ -90,7 +94,7 @@ class Agent:
                 return {"text": "Cancelled. The image was not uploaded."}
 
         image = find_image_path(text)
-        if image is not None:
+        if image is not None:  # only ask here; the upload happens on "yes" above
             route = self._image_route()
             self.image_text = image_instructions.parse(text)
             if route == "fal":
@@ -109,7 +113,8 @@ class Agent:
                                 "several minutes" + ("; say 'shape only' with the image to skip the texture"
                                                      if self.pending_texture else "") + "). Kaggle keeps the image in that private notebook's version "
                                 "history until you delete it." + self.image_text.plan_note() + " Reply 'yes' to upload or 'no' to cancel."}
-            return self._image_request(image, emit, route=None)
+            self.pending_image, self.pending_route = image, None
+            return {"text": self._space_consent(image)}
 
         offer = self.text3d.offer(text, explicit=True)  # "generate a 3D model of ...", before the rules
         if offer is not None:
@@ -210,9 +215,12 @@ class Agent:
     def _image_route() -> Optional[str]:
         """Route for images, chosen by AI3D_IMAGE3D_PROVIDER (default "kaggle").
 
+        None means the public Hugging Face Space. Every route, None included, needs consent before uploading.
+
         "kaggle": the user's Kaggle GPU when configured; otherwise None (the public Space fallback).
         "fal":    fal.ai only when explicitly selected and FAL_KEY is set (never the default).
         "space":  always the public Hugging Face Space (explicit fallback).
+        "fal" without FAL_KEY also gives None.
         """
         choice = os.environ.get(PROVIDER_ENV, "").strip().lower() or "kaggle"
         if choice == "fal":
@@ -220,6 +228,22 @@ class Agent:
         if choice == "space":
             return None
         return "kaggle" if kaggle_backend.is_configured() else None
+
+    def _space_consent(self, image: Path) -> str:
+        """The question asked before an image goes to the public Space, naming why that route is used."""
+        choice = os.environ.get(PROVIDER_ENV, "").strip().lower() or "kaggle"
+        if choice == "space":
+            reason = ""
+        elif choice == "fal":
+            reason = "fal.ai is selected but not set up (FAL_KEY is missing), so the public Space would be used. "
+        else:
+            reason = ("Your Kaggle GPU is not set up (it needs KAGGLE_USERNAME, KAGGLE_API_TOKEN and the kaggle "
+                      "command), so the public Space would be used. ")
+        space = os.environ.get(ENV_SPACE, DEFAULT_SPACE)  # the same value the upload uses
+        return (f"{reason}To build an untextured 3D model from {image.name} I will upload the image to {space}, a "
+                "public third-party Hugging Face Space. It is not your private account, and I do not control what "
+                "that service keeps or for how long." + self.image_text.plan_note()
+                + " Reply 'yes' to upload or 'no' to cancel.")
 
     def _image_request(self, image: Path, emit: Emit, route: Optional[str] = None) -> Dict[str, Any]:
         """A reference image becomes a .blend in exports/ and is added to the working scene."""
