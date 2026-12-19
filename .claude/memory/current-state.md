@@ -136,6 +136,13 @@ Feature results below are as reported by each session, not re-run by hand in the
 - **Resolved (supersedes "does not work" above): training was fine.** The model expects `<think>\n\n</think>\n\n` before every answer. Ollama uses the chat template stored in the GGUF, not the Modelfile `TEMPLATE`, so the local fix is a patched copy `workspace/models/shapemini-1/shapemini-1-think.gguf` (template edited in place), loaded as `shapemini-1`. The HF repos are unpatched.
 - Verified through `Agent.handle_chat` with real headless Blender, 18-65 s per request: house (3 objects), chair (6), weather (refused), castle (6), delete chair (asked to confirm). Not tried in the Qt app. The test notebook's prompt fix is pushed (aff8456).
 
+## Critical fixes after the status audit (2026-12-19)
+
+- Image upload: every route, including the public Hugging Face Space fallback, now asks and uploads only after `yes`.
+- Startup: the working scene is kept by default; only `"keep_models_on_close": false` in `workspace/settings.json` clears it.
+- Protocol: the agent reads and writes UTF-8 whatever the Windows locale (`tests/test_protocol_utf8.py`).
+- Verified: Python 278 OK (1 skipped), fresh scratch build, ctest 5/5. Not clicked through in the app; `build/` not rebuilt.
+
 ## Run commands
 
 - Build (Qt tools on PATH: `C:/Qt/Tools/CMake_64/bin`, `C:/Qt/Tools/Ninja`, `C:/Qt/6.12.1/mingw_64/bin`): `cmake --build build`
