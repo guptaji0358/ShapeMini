@@ -3,6 +3,10 @@
 Transport: the native app starts `python -I -m studio_agent` with working directory `python/`
 and talks over the child's stdin/stdout. One UTF-8 JSON object per line.
 
+Both directions are UTF-8 (no BOM) whatever the Windows locale or code page. The agent sets this itself, because `-I`
+ignores `PYTHONUTF8` and `PYTHONIOENCODING`. A malformed byte sequence from the client is read as U+FFFD; if the line
+is then not valid JSON it gets an `error`, and the agent carries on with the next line.
+
 ## Native → Python
 
 | type | fields | meaning |

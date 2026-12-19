@@ -69,8 +69,19 @@ def handle_chat(msg: dict) -> None:
 HANDLERS = {"chat": handle_chat}
 
 
+def use_utf8_output() -> None:
+    """Write the protocol as UTF-8 whatever the locale says (stdin: control.protocol_stdin).
+
+    A lone surrogate (from a "\\udxxx" escape or an odd file name) cannot be encoded; backslashreplace
+    writes it as that same JSON escape.
+    """
+    if hasattr(sys.stdout, "reconfigure"):  # a replaced stream (tests) may only hold str
+        sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+
+
 def main() -> int:
     global _controller
+    use_utf8_output()
     _controller = Controller(write, lambda: get_agent())
     write(status(f"runtime {__version__} ready"))
     try:

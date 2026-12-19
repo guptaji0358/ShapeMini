@@ -50,13 +50,16 @@ def kill_tree(proc: "subprocess.Popen") -> None:
 def protocol_stdin() -> TextIO:
     """The stream to read requests from.
 
+    The real stdin is read as UTF-8 whatever the locale says: the app runs Python with -I, which
+    ignores PYTHONUTF8 and PYTHONIOENCODING. A malformed byte sequence becomes U+FFFD.
+
     For the real stdin, the pipe is moved to a private descriptor and fd 0 becomes the null device.
     On Windows a child process that inherits a pipe on which another thread is blocked in a read
     can hang at startup, and here the main thread is always blocked reading.
     """
     if sys.stdin is not sys.__stdin__:
         return sys.stdin
-    stream = os.fdopen(os.dup(0), "r", encoding=sys.stdin.encoding, errors=sys.stdin.errors)
+    stream = os.fdopen(os.dup(0), "r", encoding="utf-8", errors="replace")
     null = os.open(os.devnull, os.O_RDONLY)
     os.dup2(null, 0)
     os.close(null)

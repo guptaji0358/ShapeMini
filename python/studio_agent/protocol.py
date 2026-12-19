@@ -1,6 +1,6 @@
 """JSON-lines message handling for the native <-> Python boundary.
 
-Each message is one UTF-8 JSON object per line. Unknown message types are
+Each message is one UTF-8 JSON object per line, in both directions, whatever the system locale. Unknown message types are
 answered with an error instead of being ignored, so mismatches show up early.
 """
 
