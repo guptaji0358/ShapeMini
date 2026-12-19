@@ -123,6 +123,19 @@ Feature results below are as reported by each session, not re-run by hand in the
 - Table legs fixed (were half height): the worker's cylinder is 1 m tall, so legs use z 0.3625 and z scale 0.725. Regression test in `test_agent.py`.
 - A13 live Blender over MCP socket: `live_blender.py`. A14 GUI control with simulated events: `visual/`.
 
+## ShapeMini training finished (checked 2026-12-18)
+
+- Trained on Colab; supersedes "Kaggle training waits" above. Private repos under `robinlabdev`: `shapemini-1` (merged 16-bit, 2 safetensors), `shapemini-1-GGUF` (`Qwen3-4B-Instruct-2507.Q4_K_M.gguf`, 2.5 GB, with `Modelfile`), `shapemini-1-checkpoints`.
+- `trainer_state.json`: step 390/390, epoch 1.0, training loss 1.04 (step 10) to 0.08 (step 390). No `eval_loss` in that file; the notebook's 25-sample test score is only in the Colab cell output (not seen).
+- NOT run: the model has never answered a request on this PC (Ollama not found). Re-run today: `test_llm_reasoner.py` 25 OK, `test_training_dataset.py` 6 OK.
+- To use it: install Ollama, load the GGUF, set `AI3D_LLM_PROVIDER=ollama` and `AI3D_LLM_MODEL`.
+- Local test (later the same day; supersedes "NOT run" above): Ollama 0.40.23 installed, model `shapemini-1` created from `workspace/models/shapemini-1/Modelfile.local`. CPU only: about 8 tok/s out, 37 tok/s prompt.
+- **The exported GGUF does not work for planning.** Raw ChatML with the planner system prompt, including an exact `train.jsonl` example, returns repeated `<tool_call>` instead of JSON; a short system prompt returned an empty answer. Plain completion, simple chat and a long prompt without a system message work.
+- Cause unknown (training, 16-bit merge or GGUF export). Next: compare with the notebook's 25-sample score, then test the merged weights or adapter on a GPU. Do not point the app at this model until fixed.
+- The Colab score is lost (tab closed). `python/training/colab/test_shapemini.ipynb` (not yet run) scores the adapter and the merged model on a T4. Adapter bad = training; only merged bad = merge; both good = GGUF export or llama.cpp.
+- **Resolved (supersedes "does not work" above): training was fine.** The model expects `<think>\n\n</think>\n\n` before every answer. Ollama uses the chat template stored in the GGUF, not the Modelfile `TEMPLATE`, so the local fix is a patched copy `workspace/models/shapemini-1/shapemini-1-think.gguf` (template edited in place), loaded as `shapemini-1`. The HF repos are unpatched.
+- Verified through `Agent.handle_chat` with real headless Blender, 18-65 s per request: house (3 objects), chair (6), weather (refused), castle (6), delete chair (asked to confirm). Not tried in the Qt app. The test notebook's prompt fix is pushed (aff8456).
+
 ## Run commands
 
 - Build (Qt tools on PATH: `C:/Qt/Tools/CMake_64/bin`, `C:/Qt/Tools/Ninja`, `C:/Qt/6.12.1/mingw_64/bin`): `cmake --build build`
