@@ -86,8 +86,8 @@ Window {
     Component.onCompleted: {
         agent.start(pythonInterpreter)   // set in main.cpp from AI3D_PYTHON, default "python"
         blender.probe()
-        // Default: models from an earlier session are cleared at startup. Set
-        // "keep_models_on_close": true in workspace/settings.json to keep them.
+        // Default: models from an earlier session are kept. Set
+        // "keep_models_on_close": false in workspace/settings.json to clear them at startup.
         if (!agent.keepModelsOnClose())
             agent.clearLiveScene()
         scene.load(agent.workspaceScenePath())   // empty unless the scene was kept

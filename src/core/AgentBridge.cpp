@@ -65,12 +65,14 @@ QString AgentBridge::workspaceScenePath() const
 
 bool AgentBridge::keepModelsOnClose() const
 {
-    // workspace/settings.json: {"keep_models_on_close": true}. Missing or invalid file means false.
+    // workspace/settings.json: {"keep_models_on_close": false} is the only value that clears.
+    // Missing file, invalid JSON, missing key or a non-boolean value all mean keep (true).
     QFile file(QDir(workspaceDir()).filePath(QStringLiteral("settings.json")));
     if (!file.open(QIODevice::ReadOnly))
-        return false;
+        return true;
     const QJsonObject obj = QJsonDocument::fromJson(file.readAll()).object();
-    return obj.value(QStringLiteral("keep_models_on_close")).toBool(false);
+    const QJsonValue value = obj.value(QStringLiteral("keep_models_on_close"));
+    return value.isBool() ? value.toBool() : true;
 }
 
 void AgentBridge::clearLiveScene()

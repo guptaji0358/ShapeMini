@@ -36,7 +36,7 @@ public:
     Q_INVOKABLE QString sendChat(const QString &text);
     // Path of the live-view scene file (workspace/scene.json), same folder rule as the Python agent.
     Q_INVOKABLE QString workspaceScenePath() const;
-    // True only if workspace/settings.json sets "keep_models_on_close": true. Default false.
+    // False only if workspace/settings.json sets "keep_models_on_close": false. Default true.
     Q_INVOKABLE bool keepModelsOnClose() const;
     // Deletes the working scene (scene.json, scene.blend). Exports and previews are kept.
     Q_INVOKABLE void clearLiveScene();
